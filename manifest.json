@@ -1,0 +1,27 @@
+{
+  "name": "SIM PKBM MUBTADIIN",
+  "short_name": "SIM PKBM",
+  "description": "Sistem Informasi Manajemen Pendidikan Kesetaraan Paket A, B, dan C — PKBM Mubtadiin",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0B1F3A",
+  "theme_color": "#0B1F3A",
+  "lang": "id-ID",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
