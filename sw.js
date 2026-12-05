@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sim-pkbm-mubtadiin-v1.0.0';
+const CACHE_NAME = 'sim-pkbm-mubtadiin-v2.0.0';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -28,7 +28,6 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never cache Supabase API requests so data is always fresh and synchronized
   if (url.hostname.includes('supabase.co')) {
     return;
   }
