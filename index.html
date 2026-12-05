@@ -65,9 +65,16 @@
       overflow-x: hidden;
     }
 
+    @media (min-width:1024px) { #sidebar { position: sticky; top: 0; height: 100dvh; align-self: flex-start; } }
+    #main-content { max-width: 1600px; }
+    #dashboard-welcome { background: radial-gradient(ellipse at 100% 0%, #345575 0%, transparent 55%), linear-gradient(115deg,#0B1F3A,#173A59); }
+    #main-content > .bg-white { box-shadow: 0 2px 10px rgba(15,39,64,.035); }
+    #modal-body select, #main-content select { touch-action: manipulation; min-height: 42px; }
+    #modal-body { overscroll-behavior: contain; }
+    .teacher-status:has(input:checked) { background:#0B1F3A; color:white; border-color:#0B1F3A; }
     select {
       position: relative;
-      z-index: 10;
+      z-index: auto;
       pointer-events: auto;
       cursor: pointer;
     }
@@ -195,10 +202,10 @@
 
         <form id="login-form" class="space-y-4">
           <div>
-            <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Email Administrator</label>
+            <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Username atau email</label>
             <div class="relative">
               <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="login-email" type="email" required placeholder="admin@pkbmmubtadiin.sch.id"
+              <input id="login-email" type="text" autocomplete="username" required placeholder="Username guru atau email admin"
                 class="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 transition" />
             </div>
           </div>
@@ -207,7 +214,7 @@
             <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Kata Sandi</label>
             <div class="relative">
               <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="login-password" type="password" required placeholder="Masukkan kata sandi"
+              <input id="login-password" autocomplete="current-password" type="password" required placeholder="Masukkan kata sandi"
                 class="w-full pl-10 pr-11 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 transition" />
               <button type="button" id="toggle-pwd-btn" aria-label="Tampilkan sandi"
                 class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1">
@@ -300,6 +307,7 @@
           <span>Data Guru</span>
         </button>
 
+        <button type="button" data-nav="akun" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200"><i data-lucide="shield-check" class="w-4 h-4"></i><span>Manajemen Akun</span></button>
         <p class="px-3 pt-4 text-[10px] font-bold uppercase tracking-wider text-navy-300 mb-2">Sistem &amp; Laporan</p>
         <button type="button" data-nav="laporan" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200">
           <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
@@ -494,11 +502,7 @@
       }
 
       function todayISO() {
-        const d = new Date();
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
+        return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
       }
 
       function dedupeById(arr) {
@@ -526,11 +530,11 @@
         dbList.forEach((k) => {
           merged.push({ ...k, _fromDb: true });
           seenIds.add(k.id);
-          seenNames.add((k.nama_kelas || '').toLowerCase().trim());
+          seenNames.add(`${k.paket}|${extractGradeNumber(k.tingkat || k.nama_kelas)}|${k.tahun_ajaran}`);
         });
 
         stdList.forEach((k) => {
-          const normName = k.nama_kelas.toLowerCase().trim();
+          const normName = `${k.paket}|${extractGradeNumber(k.tingkat || k.nama_kelas)}|${k.tahun_ajaran}`;
           if (!seenIds.has(k.id) && !seenNames.has(normName)) {
             merged.push({ ...k, _fromDb: false });
           }
@@ -564,7 +568,7 @@
         };
         state.data.kelas.push(newRow);
         state.data.kelas = dedupeById(state.data.kelas);
-        await dbUpsert('kelas', newRow);
+        if (!await dbUpsert('kelas', newRow)) return null;
         return newRow;
       }
 
@@ -682,7 +686,7 @@
       // =========================================================================
       // 3. APPLICATION STATE & SUPABASE SYNC ENGINE
       // =========================================================================
-      const savedData = safeGet(STORAGE_KEYS.DATA, null) || safeGet(STORAGE_KEYS.LEGACY_DATA, null);
+      const savedData = safeGet("sim_pkbm_demo_v3", null);
       const initialData = savedData ? {
         guru: savedData.guru || [],
         kelas: savedData.kelas || [],
@@ -701,7 +705,7 @@
         config: { url: '', key: '' },
         sync: {
           status: 'demo', // demo | online | offline | syncing | success | error
-          lastSyncedAt: safeGet(STORAGE_KEYS.LAST_SYNC, null),
+          lastSyncedAt: null,
           errorMessage: '',
           inFlight: false
         },
@@ -727,8 +731,8 @@
       function loadConfig() {
         const fileCfg = window.SIM_PKBM_CONFIG || {};
         const storedCfg = safeGet(STORAGE_KEYS.CONFIG, {});
-        const url = (storedCfg.url || fileCfg.SUPABASE_URL || '').trim();
-        const key = (storedCfg.key || fileCfg.SUPABASE_ANON_KEY || '').trim();
+        const url = (fileCfg.SUPABASE_URL || storedCfg.url || '').trim();
+        const key = (fileCfg.SUPABASE_ANON_KEY || storedCfg.key || '').trim();
         state.config = { url, key };
         initSupabaseClient();
       }
@@ -757,9 +761,10 @@
         const headerBadge = document.getElementById('header-db-badge');
         const headerSyncTime = document.getElementById('header-sync-time');
         const demoHelper = document.getElementById('demo-helper-box');
+        document.getElementById('open-supabase-login-btn').style.display=window.SIM_PKBM_CONFIG?.SUPABASE_URL?'none':'';
         const syncBtn = document.getElementById('sync-now-btn');
 
-        const st = !state.isOnline ? 'demo' : (navigator.onLine === false ? 'offline' : state.sync.status);
+        const st = !state.isOnline ? (state.config.url ? 'error' : 'demo') : (navigator.onLine === false ? 'offline' : state.sync.status);
 
         const styles = {
           demo: {
@@ -771,8 +776,8 @@
           online: {
             cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
             dot: 'bg-emerald-500',
-            text: 'Supabase Online',
-            short: 'Online'
+            text: 'Supabase Terhubung',
+            short: 'Siap'
           },
           success: {
             cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
@@ -819,7 +824,7 @@
             headerSyncTime.textContent = '';
           }
         }
-        if (demoHelper) demoHelper.classList.toggle('hidden', state.isOnline);
+        if (demoHelper) demoHelper.classList.toggle('hidden', state.isOnline || !!state.config.url);
         if (syncBtn) {
           if (state.isOnline) {
             syncBtn.classList.remove('hidden');
@@ -840,7 +845,7 @@
       // 4. DATABASE PERSISTENCE LAYER (DEDUPED + SAFE MIGRATION FALLBACK)
       // =========================================================================
       function persistLocal() {
-        safeSet(STORAGE_KEYS.DATA, state.data);
+        if (!state.isOnline && !state.config.url) safeSet("sim_pkbm_demo_v3", state.data);
       }
 
       async function recordActivity(jenis, deskripsi) {
@@ -854,16 +859,19 @@
         persistLocal();
         if (state.isOnline && state.supabase) {
           try {
-            await state.supabase.from('aktivitas_log').upsert(entry);
+            const {error}=await state.supabase.from('aktivitas_log').upsert(entry);
+            if(error)throw error;
+            if(state.confirmedData)state.confirmedData.aktivitas_log=structuredClone(state.data.aktivitas_log);
           } catch (e) {
-            // Optional table if migration_v2 not run yet
+            showToast('Data utama tersimpan, tetapi log aktivitas gagal dicatat.','error');
           }
         }
       }
 
       async function syncFromSupabase(silent) {
-        if (!state.isOnline || !state.supabase) return false;
-        if (state.sync.inFlight) return false;
+        if (!state.isOnline || !state.supabase || state.user?.role!=='admin') return false;
+        if (state.sync.inFlight || state.writing) return false;
+        const syncUser=state.user.id;
         if (navigator.onLine === false) {
           state.sync.status = 'offline';
           state.sync.errorMessage = 'Perangkat sedang offline. Periksa koneksi internet Anda.';
@@ -874,6 +882,7 @@
 
         state.sync.inFlight = true;
         state.sync.status = 'syncing';
+        const content=document.getElementById('main-content'); content.inert=true;
         state.sync.errorMessage = '';
         updateConnectionBadges();
 
@@ -888,18 +897,10 @@
           const err = g.error || k.error || w.error || a.error || p.error;
           if (err) throw err;
 
-          // Optional v2 tables (agenda_akademik, aktivitas_log) — safe if migration_v2 not yet applied
-          let agendaData = state.data.agenda_akademik || [];
-          let aktivitasData = state.data.aktivitas_log || [];
-          try {
-            const ag = await state.supabase.from('agenda_akademik').select('*').order('tanggal');
-            if (!ag.error && Array.isArray(ag.data)) agendaData = ag.data;
-          } catch (e) {}
-          try {
-            const act = await state.supabase.from('aktivitas_log').select('*').order('waktu', { ascending: false }).limit(30);
-            if (!act.error && Array.isArray(act.data)) aktivitasData = act.data;
-          } catch (e) {}
-
+          const [ag,act] = await Promise.all([state.supabase.from('agenda_akademik').select('*').order('tanggal'),state.supabase.from('aktivitas_log').select('*').order('waktu',{ascending:false}).limit(30)]);
+          if(ag.error||act.error)throw(ag.error||act.error);
+          const agendaData=ag.data||[], aktivitasData=act.data||[];
+          if(state.user?.id!==syncUser) return false;
           state.data = {
             guru: dedupeById(g.data || []),
             kelas: dedupeById(k.data || []),
@@ -911,9 +912,10 @@
           };
 
           state.sync.lastSyncedAt = new Date().toISOString();
-          safeSet(STORAGE_KEYS.LAST_SYNC, state.sync.lastSyncedAt);
+          
           state.sync.status = 'success';
           state.sync.errorMessage = '';
+          state.confirmedData = structuredClone(state.data);
           persistLocal();
 
           if (!silent) showToast('Sinkronisasi berhasil (' + formatWIB(state.sync.lastSyncedAt) + ').', 'success');
@@ -924,77 +926,45 @@
           if (!silent) showToast('Sinkronisasi gagal: ' + state.sync.errorMessage, 'error');
           return false;
         } finally {
-          state.sync.inFlight = false;
+          state.sync.inFlight = false; content.inert=false;
           updateConnectionBadges();
           if (state.user) renderPage();
         }
       }
 
-      async function dbUpsert(table, row) {
-        persistLocal();
-        if (state.isOnline && state.supabase) {
-          try {
-            const { error } = await state.supabase.from(table).upsert(row);
-            if (error) {
-              // Graceful fallback if optional columns (kelas_ampu, kelas_nama on pembayaran, semester) not yet migrated
-              if (error.message && error.message.includes('column')) {
-                const cleaned = { ...row };
-                delete cleaned.kelas_ampu;
-                delete cleaned.semester;
-                if (table === 'pembayaran') delete cleaned.kelas_nama;
-                const retry = await state.supabase.from(table).upsert(cleaned);
-                if (retry.error) throw retry.error;
-              } else {
-                throw error;
-              }
-            }
-            state.sync.lastSyncedAt = new Date().toISOString();
-            safeSet(STORAGE_KEYS.LAST_SYNC, state.sync.lastSyncedAt);
-            state.sync.status = 'success';
-            updateConnectionBadges();
-          } catch (err) {
-            state.sync.status = 'error';
-            state.sync.errorMessage = err.message;
-            updateConnectionBadges();
-            showToast('Tersimpan lokal, gagal sinkron ke Supabase: ' + err.message, 'error');
-          }
-        }
+      async function adminWrite(table, operation) {
+        if (!state.isOnline) { if (state.config.url) return false; persistLocal(); return true; }
+        if (state.user?.role !== 'admin' || !state.supabase) return false;
+        if(state.writing || state.sync.inFlight){showToast('Proses lain masih berjalan. Coba lagi setelah selesai.','info');return false;}
+        state.writing=true;
+        const shell=document.getElementById('app-shell'), modal=document.getElementById('modal-box');shell.inert=true;modal.inert=true;
+        try {
+          if (!navigator.onLine) throw new Error('Internet offline. Tidak ada perubahan yang dikirim.');
+          const result = await operation();
+          if (result.error) throw result.error;
+          state.confirmedData = {...(state.confirmedData||createEmptyDataset()),[table]:structuredClone(state.data[table])};
+          state.sync.lastSyncedAt = new Date().toISOString(); state.sync.status = 'success';
+          updateConnectionBadges(); return true;
+        } catch (err) {
+          state.data = structuredClone(state.confirmedData || createEmptyDataset());
+          state.sync.status = 'error'; state.sync.errorMessage = err.message;
+          updateConnectionBadges(); showToast('Penyimpanan belum dikonfirmasi: ' + err.message, 'error');
+          renderPage(); return false;
+        } finally {state.writing=false;shell.inert=false;modal.inert=false;}
       }
-
-      async function dbUpsertMany(table, rows) {
-        persistLocal();
-        if (state.isOnline && state.supabase && rows.length > 0) {
-          try {
-            const uniqueRows = dedupeById(rows);
-            const { error } = await state.supabase.from(table).upsert(uniqueRows);
-            if (error) throw error;
-            state.sync.lastSyncedAt = new Date().toISOString();
-            safeSet(STORAGE_KEYS.LAST_SYNC, state.sync.lastSyncedAt);
-            state.sync.status = 'success';
-            updateConnectionBadges();
-          } catch (err) {
-            state.sync.status = 'error';
-            state.sync.errorMessage = err.message;
-            updateConnectionBadges();
-            showToast('Sebagian data gagal sinkron ke Supabase: ' + err.message, 'error');
-          }
-        }
+      async function dbUpsert(table,row) {
+        return adminWrite(table,()=>state.supabase.from(table).upsert(row,table==='absensi'?{onConflict:'warga_id,tanggal'}:{}).select('id').single());
       }
-
-      async function dbDelete(table, id) {
-        persistLocal();
-        if (state.isOnline && state.supabase) {
-          try {
-            const { error } = await state.supabase.from(table).delete().eq('id', id);
-            if (error) throw error;
-            state.sync.lastSyncedAt = new Date().toISOString();
-            safeSet(STORAGE_KEYS.LAST_SYNC, state.sync.lastSyncedAt);
-            state.sync.status = 'success';
-            updateConnectionBadges();
-          } catch (err) {
-            showToast('Gagal menghapus di Supabase: ' + err.message, 'error');
-          }
-        }
+      async function dbUpsertMany(table,rows) {
+        if (!rows.length) return true;
+        return adminWrite(table,async()=>{
+          const result=await state.supabase.from(table).upsert(dedupeById(rows),table==='absensi'?{onConflict:'warga_id,tanggal'}:{}).select('id');
+          if (!result.error && result.data?.length!==dedupeById(rows).length) throw new Error('Jumlah data tersimpan tidak sesuai. Sinkronkan ulang.');
+          return result;
+        });
+      }
+      async function dbDelete(table,id) {
+        return adminWrite(table,()=>state.supabase.from(table).delete().eq('id',id).select('id').single());
       }
 
       // =========================================================================
@@ -1067,25 +1037,35 @@
         refreshIcons();
       }
 
+      async function verifiedProfile(user) {
+        const {data,error}=await state.supabase.from('profiles').select('user_id,nama,role,aktif').eq('user_id',user.id).single();
+        if(error || !data?.aktif || !['admin','guru'].includes(data.role)) throw new Error('Akun belum diaktifkan atau migrasi V3 belum dipasang. Hubungi administrator.');
+        return {id:user.id,email:user.email,name:data.nama,role:data.role};
+      }
       function showAppShell(user) {
-        state.user = user;
+        state.user = user; state.confirmedData=null; teacherClass=''; teacherDate=todayISO();
+        state.sync.lastSyncedAt=null;
+        document.querySelectorAll('.nav-btn').forEach(btn=>{btn.style.display=user.role==='guru'&&btn.dataset.nav!=='absensi'?'none':'';});
+        document.getElementById('sidebar-admin-email').textContent='';
+        document.getElementById('header-db-badge').disabled=user.role==='guru';
         document.getElementById('sidebar-admin-name').textContent = user.name || 'Administrator';
-        document.getElementById('sidebar-admin-email').textContent = user.email || '';
+        document.getElementById('sidebar-admin-email').textContent = user.role==='guru'?'Guru / Tutor':(user.email || '');
         document.getElementById('login-view').classList.add('hidden');
         document.getElementById('app-shell').classList.remove('hidden');
         updateConnectionBadges();
-        navigateTo(state.page || 'dashboard');
+        navigateTo(user.role==='guru'?'absensi':'dashboard');
       }
 
       async function handleLoginSubmit(e) {
         e.preventDefault();
-        const email = document.getElementById('login-email').value.trim();
+        const login = document.getElementById('login-email').value.trim();
+        const email=login.includes('@')?login:`${login.toLowerCase()}@akun.pkbmmubtadiin.sch.id`;
         const password = document.getElementById('login-password').value;
         const errBox = document.getElementById('login-error');
         const btn = document.getElementById('login-submit-btn');
         errBox.classList.add('hidden');
 
-        if (!email || !password) {
+        if (!login || !password) {
           errBox.textContent = 'Mohon isi email dan kata sandi.';
           errBox.classList.remove('hidden');
           return;
@@ -1100,9 +1080,12 @@
             if (error) throw error;
             // Start clean before loading real Supabase data (no dummy carryover)
             state.data = createEmptyDataset();
-            showAppShell({ email: data.user.email, name: 'Administrator' });
-            await syncFromSupabase(false);
+            const profile=await verifiedProfile(data.user);
+            document.getElementById('login-password').value='';
+            showAppShell(profile);
+            if(profile.role==='admin') await syncFromSupabase(false);
           } catch (err) {
+            await state.supabase.auth.signOut().catch(()=>{});
             errBox.textContent = 'Login gagal: ' + (err.message === 'Invalid login credentials' ? 'Email atau kata sandi salah.' : err.message);
             errBox.classList.remove('hidden');
           } finally {
@@ -1111,9 +1094,11 @@
             refreshIcons();
           }
         } else {
+          if (state.config.url) { errBox.textContent='Layanan autentikasi tidak tersedia. Muat ulang saat online.'; errBox.classList.remove('hidden'); return; }
           if (email === 'admin@pkbmmubtadiin.sch.id' && password === 'admin123') {
-            const demoUser = { email, name: 'Admin PKBM Mubtadiin' };
+            const demoUser = { email, name: 'Admin PKBM Mubtadiin', role:'admin' };
             safeSet(STORAGE_KEYS.SESSION, demoUser);
+            state.data=safeGet('sim_pkbm_demo_v3',null)||createDefaultDemoData();
             showAppShell(demoUser);
             showToast('Selamat datang di SIM PKBM MUBTADIIN (Mode Demo).', 'success');
           } else {
@@ -1128,7 +1113,8 @@
           try { await state.supabase.auth.signOut(); } catch (e) {}
         }
         safeRemove(STORAGE_KEYS.SESSION);
-        state.user = null;
+        state.user = null; state.data=createEmptyDataset(); state.confirmedData=null; state.sync.lastSyncedAt=null;
+        document.getElementById('main-content').innerHTML=''; closeModal();
         showLoginScreen();
         showToast('Anda telah keluar dari sistem.', 'info');
       }
@@ -1137,6 +1123,7 @@
       // 7. NAVIGATION & SIDEBAR
       // =========================================================================
       const PAGE_META = {
+        akun: { title:'Manajemen Akun', subtitle:'Kelola izin dan kelas ampuan guru' },
         dashboard: { title: 'Dashboard Statistik', subtitle: 'Ringkasan warga belajar, kehadiran, keuangan, dan agenda PKBM Mubtadiin' },
         warga: { title: 'Data Warga Belajar', subtitle: 'Manajemen warga belajar program Paket A (1–6), Paket B (7–9), dan Paket C (10–12)' },
         kelas: { title: 'Kelas & Kenaikan Kelas', subtitle: 'Pengelolaan rombongan belajar 1–12 dan kenaikan kelas massal' },
@@ -1148,6 +1135,8 @@
       };
 
       function navigateTo(pageKey) {
+        if (!state.user) return;
+        if (state.user.role==='guru') pageKey='absensi';
         state.page = pageKey;
         const meta = PAGE_META[pageKey] || PAGE_META.dashboard;
         document.getElementById('page-title').textContent = meta.title;
@@ -1293,11 +1282,62 @@
         state.charts = {};
       }
 
+      // Portal guru: server RPC hanya mengirim data minimum, tidak memuat tabel admin.
+      let teacherClass='', teacherDate=todayISO(), teacherRequest=0;
+      async function renderTeacher(main) {
+        const request=++teacherRequest, userId=state.user.id;
+        const alive=()=>request===teacherRequest && state.user?.id===userId && state.user?.role==='guru';
+        main.innerHTML=`<section id="dashboard-welcome" class="rounded-2xl p-5 text-white"><p class="text-gold-400 text-xs font-bold tracking-widest">PORTAL GURU • PKBM MUBTADIIN</p><h2 class="text-2xl font-bold mt-2">Selamat datang, ${escapeHtml(state.user.name)}!</h2><p class="text-slate-300 text-sm mt-2">Catat kehadiran harian kelas ampuan Anda.</p></section><section class="bg-white border rounded-2xl p-4 sm:p-5 space-y-4"><div class="flex justify-between gap-2 items-center"><h2 class="font-bold text-navy-900">Absensi harian</h2><button id="teacher-pwd" class="text-xs underline text-navy-700">Ubah password</button></div><p id="teacher-msg" class="text-sm text-slate-500" role="status">Memuat kelas...</p><div class="grid sm:grid-cols-2 gap-3"><label class="text-xs font-semibold">Kelas ampuan<select id="teacher-class" class="w-full block border rounded-xl px-3 py-2 mt-1 bg-white" disabled></select></label><label class="text-xs font-semibold">Tanggal (WIB)<input id="teacher-date" type="date" max="${todayISO()}" value="${escapeHtml(teacherDate)}" class="w-full block border rounded-xl px-3 py-2 mt-1" /></label></div><div id="teacher-roster"></div></section>`;
+        const msg=main.querySelector('#teacher-msg'), cls=main.querySelector('#teacher-class'), dt=main.querySelector('#teacher-date'), wrap=main.querySelector('#teacher-roster');
+        main.querySelector('#teacher-pwd').onclick=()=>openModal('Ubah password',`<form id="teacher-pwd-form" class="space-y-3"><label class="text-sm">Password baru (minimal 12 karakter)<input type="password" name="pwd" minlength="12" required autocomplete="new-password" class="block w-full border rounded-xl p-3 mt-1"></label><button class="bg-navy-900 text-white rounded-xl px-4 py-2">Simpan password</button></form>`,()=>{document.getElementById('teacher-pwd-form').onsubmit=async e=>{e.preventDefault();const password=new FormData(e.target).get('pwd');const {error}=await state.supabase.auth.updateUser({password});if(error)showToast(error.message,'error');else{closeModal();showToast('Password diperbarui.','success');}};});
+        try {
+          const {data,error}=await state.supabase.rpc('pkbm_teacher_classes'); if(!alive())return; if(error)throw error;
+          if(!data?.length){msg.textContent='Belum ada kelas ampuan. Hubungi administrator.';return;}
+          cls.innerHTML=data.map(k=>`<option value="${escapeHtml(k.id)}">${escapeHtml(k.nama_kelas)} · ${escapeHtml(k.tahun_ajaran)}</option>`).join('');
+          if(data.some(k=>k.id===teacherClass))cls.value=teacherClass; else teacherClass=cls.value;
+          cls.disabled=false;
+          let rosterSeq=0;
+          async function loadRoster(){
+            const seq=++rosterSeq; teacherClass=cls.value; teacherDate=dt.value; wrap.innerHTML='';
+            if(!teacherDate){msg.textContent='Pilih tanggal terlebih dahulu.';return;}
+            msg.textContent='Memuat daftar warga belajar...';
+            try {
+              const result=await state.supabase.rpc('pkbm_teacher_roster',{p_kelas:teacherClass,p_tanggal:teacherDate}); if(!alive()||seq!==rosterSeq)return; if(result.error)throw result.error;
+              const rows=result.data||[]; msg.textContent=rows.length?`${rows.length} warga belajar • pilih status setiap orang sebelum menyimpan.`:'Tidak ada warga belajar aktif di kelas ini.';
+              state.sync.status='success'; state.sync.lastSyncedAt=new Date().toISOString();updateConnectionBadges();
+              if(!rows.length)return;
+              wrap.innerHTML=`<div class="flex flex-wrap justify-between gap-2 items-center mb-3"><span class="text-xs text-slate-500">Hadir / Sakit / Izin / Alfa</span><button id="teacher-all" class="border rounded-lg px-3 py-2 text-xs font-semibold">Hadir semua</button></div><form id="teacher-form" class="space-y-3">${rows.map((r,i)=>`<div class="border rounded-xl p-3 bg-slate-50/60"><p class="font-bold text-sm text-navy-900">${i+1}. ${escapeHtml(r.nama)}</p><p class="text-xs text-slate-500 mb-2">NIS: ${escapeHtml(r.nis)}</p><div class="grid grid-cols-4 gap-1.5">${['Hadir','Sakit','Izin','Alpha'].map(st=>`<label class="teacher-status flex items-center justify-center border rounded-lg bg-white py-2.5 text-xs font-semibold cursor-pointer"><input required type="radio" class="sr-only" name="st${i}" value="${st}" ${r.status===st?'checked':''}><span>${st==='Alpha'?'Alfa':st}</span></label>`).join('')}</div><input name="note${i}" maxlength="500" value="${escapeHtml(r.catatan||'')}" placeholder="Catatan (opsional)" class="mt-2 w-full border rounded-lg p-2 text-xs bg-white"></div>`).join('')}<p id="teacher-count" class="text-sm font-medium text-slate-600"></p><button id="teacher-save" class="w-full bg-navy-900 text-white rounded-xl px-4 py-3 font-semibold">Simpan Absensi</button></form>`;
+              const form=wrap.querySelector('#teacher-form'), save=wrap.querySelector('#teacher-save');
+              const count=()=>{wrap.querySelector('#teacher-count').textContent=`${form.querySelectorAll('input[type=radio]:checked').length} dari ${rows.length} status terisi`;};
+              form.onchange=count; count();
+              wrap.querySelector('#teacher-all').onclick=()=>{form.querySelectorAll('input[value="Hadir"]').forEach(r=>r.checked=true);count();};
+              form.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;const fd=new FormData(form);const payload=rows.map((r,i)=>({warga_id:r.id,status:fd.get('st'+i),catatan:fd.get('note'+i)||''}));if(payload.some(r=>!r.status)){showToast('Isi semua status.','error');return;}save.disabled=true;cls.disabled=true;dt.disabled=true;save.textContent='Menyimpan...';try{const res=await state.supabase.rpc('pkbm_teacher_save',{p_kelas:teacherClass,p_tanggal:teacherDate,p_rows:payload});if(res.error)throw res.error;if(!alive())return;showToast(`${res.data} absensi berhasil disimpan ke Supabase.`,'success');await loadRoster();}catch(err){if(alive())showToast('Gagal menyimpan: '+err.message,'error');}finally{if(alive()){save.disabled=false;cls.disabled=false;dt.disabled=false;save.textContent='Simpan Absensi';}}};
+            } catch(err){if(alive()&&seq===rosterSeq)msg.textContent='Gagal memuat absensi: '+err.message;}
+          }
+          cls.onchange=dt.onchange=loadRoster;await loadRoster();
+        }catch(err){if(alive())msg.textContent='Gagal memuat kelas: '+err.message;}
+      }
+      async function renderAccounts(main){
+        if(state.user?.role!=='admin')return;
+        main.innerHTML=`<section class="bg-white rounded-2xl border p-5 space-y-4"><h2 class="text-lg font-bold text-navy-900">Akun guru & kelas ampuan</h2><p class="text-sm text-slate-600">Buat akun di Supabase Authentication → Users terlebih dahulu. Gunakan email <code>username@akun.pkbmmubtadiin.sch.id</code> jika guru ingin login dengan username saja. Salin User UID dan tautkan ke data guru di bawah. Kata sandi dikelola oleh Supabase.</p><div id="account-list" class="text-sm text-slate-500">Memuat akun...</div><form id="account-form" class="space-y-3"><label class="block text-xs font-semibold">User UID (UUID dari Supabase)<input required name="uid" class="block w-full border rounded-xl p-2 mt-1" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label><label class="block text-xs font-semibold">Data guru<select name="guru" required class="block w-full border rounded-xl p-2 mt-1 bg-white"><option value="">Pilih guru</option>${state.data.guru.map(g=>`<option value="${escapeHtml(g.id)}">${escapeHtml(g.nama)}</option>`).join('')}</select></label><button class="bg-navy-900 text-white rounded-xl px-4 py-2 text-sm font-semibold">Tautkan akun guru</button></form></section>`;
+        if(!state.isOnline){main.querySelector('#account-list').textContent='Fitur ini memerlukan Supabase aktif dan migration V3.';main.querySelector('#account-form').hidden=true;return;}
+        const list=main.querySelector('#account-list'), accountClasses=state.data.kelas.slice();
+        try{const [p,k]=await Promise.all([state.supabase.from('profiles').select('*').order('nama'),state.supabase.from('guru_kelas').select('*')]);if(p.error||k.error)throw(p.error||k.error);if(!list.isConnected)return;
+          list.innerHTML=p.data.map((a,i)=>`<div class="border rounded-xl p-3 mb-2"><div class="flex flex-wrap justify-between gap-2"><div><p class="font-bold text-navy-900">${escapeHtml(a.nama)}</p><p class="text-xs">${escapeHtml(a.role)} · ${a.aktif?'Aktif':'Nonaktif'}</p></div>${a.role==='guru'?`<button data-toggle="${i}" class="border rounded-lg px-3 py-1.5 text-xs">${a.aktif?'Nonaktifkan':'Aktifkan'}</button>`:''}</div>${a.role==='guru'?`<div class="grid sm:grid-cols-3 gap-2 mt-3">${accountClasses.map((c,j)=>`<label class="flex gap-2 items-center text-xs"><input type="checkbox" data-assignment="${i}:${j}" ${k.data.some(x=>x.user_id===a.user_id&&x.kelas_id===c.id)?'checked':''}>${escapeHtml(c.nama_kelas)} (${escapeHtml(c.tahun_ajaran)})</label>`).join('')||'Inisialisasi kelas di menu Kelas terlebih dahulu.'}</div>`:''}</div>`).join('');
+          list.querySelectorAll('[data-toggle]').forEach(btn=>btn.onclick=async()=>{const a=p.data[Number(btn.dataset.toggle)];btn.disabled=true;const {error}=await state.supabase.from('profiles').update({aktif:!a.aktif}).eq('user_id',a.user_id).select('user_id').single();if(error){showToast(error.message,'error');btn.disabled=false;}else{showToast('Status akun diperbarui.','success');renderPage();}});
+          list.querySelectorAll('[data-assignment]').forEach(el=>el.onchange=async()=>{const [i,j]=el.dataset.assignment.split(':').map(Number),row={user_id:p.data[i].user_id,kelas_id:accountClasses[j].id};el.disabled=true;const r=el.checked?await state.supabase.from('guru_kelas').upsert(row).select('user_id').single():await state.supabase.from('guru_kelas').delete().match(row).select('user_id').single();if(r.error){el.checked=!el.checked;showToast(r.error.message,'error');}else showToast('Kelas ampuan diperbarui.','success');el.disabled=false;});
+          main.querySelector('#account-form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target),uid=String(fd.get('uid')).trim(),g=state.data.guru.find(x=>x.id===fd.get('guru'));if(!g)return;const {error}=await state.supabase.from('profiles').insert({user_id:uid,nama:g.nama,guru_id:g.id,role:'guru',aktif:true});if(error)showToast(error.message,'error');else{showToast('Akun ditautkan. Pilih kelas ampuan.','success');renderPage();}};
+        }catch(err){if(list.isConnected)list.textContent='Gagal memuat akun: '+err.message;main.querySelector('#account-form')?.setAttribute('hidden','');}
+      }
+
       function renderPage() {
         destroyCharts();
         const main = document.getElementById('main-content');
-        if (!main) return;
+        if (!main || !state.user) return;
+        if(state.user.role==='guru'){ renderTeacher(main); refreshIcons(); return; }
+        if(state.isOnline && !state.confirmedData){main.innerHTML='<section class="bg-white border rounded-2xl p-5"><h2 class="font-bold">Memuat data lembaga</h2><p class="text-sm mt-2">'+(state.sync.status==='error'?escapeHtml(state.sync.errorMessage):'Sinkronisasi diperlukan sebelum data dapat ditampilkan atau diubah.')+'</p><button id="retry-load" class="mt-3 px-4 py-2 rounded-lg bg-navy-900 text-white">Sinkronkan</button></section>';main.querySelector('#retry-load').onclick=()=>syncFromSupabase(false);return;}
         switch (state.page) {
+          case 'akun': renderAccounts(main); break;
           case 'dashboard': renderDashboard(main); break;
           case 'warga': renderWarga(main); break;
           case 'kelas': renderKelas(main); break;
@@ -1353,6 +1393,7 @@
         return true;
       }
 
+      let dashboardFiltersOpen=true;
       function renderDashboard(main) {
         const f = state.filters;
         const dashKelasOptions = getAvailableClasses(f.dashPaket);
@@ -1440,6 +1481,12 @@
         const activeFilterCount = [f.dashTahun !== 'Semua', f.dashSemester !== 'Semua', f.dashPaket !== 'Semua', f.dashKelas !== 'Semua', Boolean(f.dashDateFrom), Boolean(f.dashDateTo)].filter(Boolean).length;
 
         main.innerHTML = `
+          <section id="dashboard-welcome" class="rounded-2xl p-5 sm:p-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-sm">
+            <div><p class="text-[11px] tracking-[.18em] font-bold text-gold-400 uppercase">PKBM MUBTADIIN • SMART EDUCATION SYSTEM</p>
+              <h2 class="text-2xl sm:text-3xl font-extrabold mt-2">Selamat datang, ${escapeHtml(state.user?.name || 'Administrator')}!</h2>
+              <p class="text-sm text-slate-300 mt-2">Pantau aktivitas pendidikan dan administrasi dalam satu sistem.</p></div>
+            <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3"><p class="text-xs text-slate-300">Hari ini • WIB</p><p class="font-semibold mt-1">${new Intl.DateTimeFormat('id-ID',{dateStyle:'full',timeZone:'Asia/Jakarta'}).format(new Date())}</p></div>
+          </section>
           <!-- GLOBAL DASHBOARD FILTER BAR -->
           <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1448,11 +1495,12 @@
                 <h2 class="text-xs font-bold uppercase tracking-wider text-navy-900">Filter Dashboard</h2>
                 ${activeFilterCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-navy-100 text-navy-900">${activeFilterCount} aktif</span>` : ''}
               </div>
+              <button type="button" id="dash-toggle-filter" class="ml-auto text-xs font-semibold px-2 py-1 border rounded-lg">${dashboardFiltersOpen?'Sembunyikan':'Tampilkan'}</button>
               <button type="button" id="dash-reset-filter" class="text-xs font-semibold text-navy-700 hover:text-navy-900 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-navy-50 transition">
                 <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset Filter
               </button>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div id="dashboard-filter-fields" class="${dashboardFiltersOpen?'grid':'hidden'} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <div>
                 <label class="block text-[11px] font-semibold text-slate-500 mb-1">Tahun Pelajaran</label>
                 <select id="df-tahun" class="w-full min-h-[38px] px-2.5 py-1.5 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-navy-900">
@@ -1478,7 +1526,7 @@
                 <label class="block text-[11px] font-semibold text-slate-500 mb-1">Kelas</label>
                 <select id="df-kelas" class="w-full min-h-[38px] px-2.5 py-1.5 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-navy-900">
                   <option value="Semua">Semua Kelas</option>
-                  ${dashKelasOptions.map((k) => `<option value="${k.id}" ${f.dashKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
+                  ${dashKelasOptions.map((k) => `<option value="${k.id}" ${f.dashKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -1636,8 +1684,8 @@
               ` : `
                 <div class="flex-1 flex flex-col items-center justify-center text-center py-6">
                   <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center mb-2"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
-                  <p class="text-xs font-bold text-navy-900">Semua Administrasi Terpantau Baik</p>
-                  <p class="text-[11px] text-slate-500 mt-0.5">Tidak ada tunggakan atau peringatan mendesak.</p>
+                  <p class="text-xs font-bold text-navy-900">${wargaFiltered.length ? 'Tidak Ada Peringatan' : 'Belum Ada Data untuk Dipantau'}</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">${wargaFiltered.length ? 'Tidak ada peringatan pada data yang tersedia.' : 'Tambahkan warga belajar untuk mulai melakukan pemantauan.'}</p>
                 </div>
               `}
             </div>
@@ -1730,6 +1778,7 @@
         `;
 
         // Filter event listeners
+        document.getElementById('dash-toggle-filter').onclick=()=>{dashboardFiltersOpen=!dashboardFiltersOpen;renderPage();};
         document.getElementById('df-tahun').addEventListener('change', (e) => { state.filters.dashTahun = e.target.value; renderPage(); });
         document.getElementById('df-semester').addEventListener('change', (e) => { state.filters.dashSemester = e.target.value; renderPage(); });
         document.getElementById('df-paket').addEventListener('change', (e) => {
@@ -1782,7 +1831,7 @@
           btn.addEventListener('click', async () => {
             const id = btn.dataset.delAgenda;
             state.data.agenda_akademik = (state.data.agenda_akademik || []).filter((x) => x.id !== id);
-            await dbDelete('agenda_akademik', id);
+            if (!await dbDelete('agenda_akademik', id)) { return; }
             showToast('Agenda dihapus.', 'success');
             renderPage();
           });
@@ -1925,7 +1974,7 @@
               keterangan: String(fd.get('keterangan')).trim()
             };
             state.data.agenda_akademik = [...(state.data.agenda_akademik || []), row];
-            await dbUpsert('agenda_akademik', row);
+            if (!await dbUpsert('agenda_akademik', row)) { return; }
             await recordActivity('Agenda', `Agenda baru: ${row.judul} (${row.tanggal})`);
             closeModal();
             showToast('Agenda akademik berhasil ditambahkan.', 'success');
@@ -1944,7 +1993,7 @@
         return state.data.warga_belajar.filter((w) => {
           const matchQ = !q || w.nama.toLowerCase().includes(q) || w.nis.toLowerCase().includes(q) || (w.alamat || '').toLowerCase().includes(q) || (w.kelas_nama || '').toLowerCase().includes(q);
           const matchP = state.filters.wargaPaket === 'Semua' || w.paket === state.filters.wargaPaket;
-          const matchK = state.filters.wargaKelas === 'Semua' || w.kelas_id === state.filters.wargaKelas || (selKelas && w.kelas_nama === selKelas.nama_kelas);
+          const matchK = state.filters.wargaKelas === 'Semua' || w.kelas_id === state.filters.wargaKelas || (!w.kelas_id && selKelas && w.kelas_nama === selKelas.nama_kelas);
           const matchS = state.filters.wargaStatus === 'Semua' || w.status === state.filters.wargaStatus;
           return matchQ && matchP && matchK && matchS;
         });
@@ -1971,7 +2020,7 @@
                 </select>
                 <select id="warga-filter-kelas" class="min-h-[40px] px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-navy-900">
                   <option value="Semua">Semua Kelas</option>
-                  ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.wargaKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
+                  ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.wargaKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('')}
                 </select>
                 <select id="warga-filter-status" class="min-h-[40px] px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-navy-900">
                   ${['Semua', 'Aktif', 'Lulus', 'Nonaktif'].map((s) => `<option value="${s}" ${state.filters.wargaStatus === s ? 'selected' : ''}>${s === 'Semua' ? 'Semua Status' : s}</option>`).join('')}
@@ -2069,7 +2118,7 @@
             if (!item) return;
             confirmAction('Hapus Warga Belajar', `Apakah Anda yakin ingin menghapus data "${item.nama}" (${item.nis})?`, 'Hapus Data', async () => {
               state.data.warga_belajar = state.data.warga_belajar.filter((w) => w.id !== item.id);
-              await dbDelete('warga_belajar', item.id);
+              if (!await dbDelete('warga_belajar', item.id)) { return; }
               await recordActivity('Warga Belajar', `Menghapus data warga belajar: ${item.nama}`);
               showToast('Data warga belajar berhasil dihapus.', 'success');
               renderPage();
@@ -2149,7 +2198,7 @@
             kelasSel.innerHTML = `<option value="">-- Pilih Kelas ${escapeHtml(paketSel.value)} --</option>` +
               options.map((k) => {
                 const isSel = (preferredId && k.id === preferredId) || (!preferredId && preferredName && k.nama_kelas === preferredName);
-                return `<option value="${escapeHtml(k.id)}" ${isSel ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`;
+                return `<option value="${escapeHtml(k.id)}" ${isSel ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`;
               }).join('');
           };
 
@@ -2170,6 +2219,7 @@
 
             // Ensure class exists in Supabase public.kelas BEFORE saving warga_belajar (prevents FK violation)
             const kelasObj = await ensureKelasPersisted(selectedKelasId);
+            if (!kelasObj || kelasObj.paket !== fd.get('paket')) { if (submitBtn) submitBtn.disabled = false; showToast('Kelas belum tersimpan atau program tidak sesuai.','error'); return; }
             const row = {
               id: isEdit ? w.id : genId('wb'),
               nis: String(fd.get('nis')).trim(),
@@ -2189,7 +2239,7 @@
             } else {
               state.data.warga_belajar.unshift(row);
             }
-            await dbUpsert('warga_belajar', row);
+            if (!await dbUpsert('warga_belajar', row)) { if (submitBtn) submitBtn.disabled = false; return; }
             await recordActivity('Warga Belajar', `${isEdit ? 'Memperbarui' : 'Menambahkan'} warga belajar: ${row.nama} (${row.kelas_nama})`);
             closeModal();
             showToast(isEdit ? 'Data warga belajar diperbarui.' : 'Warga belajar baru berhasil ditambahkan.', 'success');
@@ -2236,7 +2286,7 @@
           document.getElementById('kelas-filter-paket').addEventListener('change', (e) => { state.filters.kelasPaket = e.target.value; renderPage(); });
           document.getElementById('kelas-add-btn').addEventListener('click', () => openKelasFormModal(null));
           document.getElementById('kelas-init-std').addEventListener('click', async () => {
-            const toInsert = STANDARD_CLASSES.filter((s) => !state.data.kelas.some((k) => k.id === s.id)).map((s) => ({
+            const toInsert = STANDARD_CLASSES.filter((s) => !state.data.kelas.some((k) => k.id === s.id || (k.paket===s.paket && k.tahun_ajaran===s.tahun_ajaran && extractGradeNumber(k.tingkat||k.nama_kelas)===extractGradeNumber(s.tingkat)))).map((s) => ({
               id: s.id, nama_kelas: s.nama_kelas, paket: s.paket, tingkat: s.tingkat, tahun_ajaran: s.tahun_ajaran, wali_kelas: '', kapasitas: s.kapasitas
             }));
             if (!toInsert.length) {
@@ -2244,7 +2294,7 @@
               return;
             }
             state.data.kelas = dedupeById([...state.data.kelas, ...toInsert]);
-            await dbUpsertMany('kelas', toInsert);
+            if (!await dbUpsertMany('kelas', toInsert)) { return; }
             await recordActivity('Kelas', `Menginisialisasi ${toInsert.length} kelas standar kesetaraan (1–12)`);
             showToast(`${toInsert.length} kelas standar berhasil disimpan ke database.`, 'success');
             renderPage();
@@ -2253,7 +2303,7 @@
           body.innerHTML = `
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               ${allClasses.map((k) => {
-                const jml = state.data.warga_belajar.filter((w) => (w.kelas_id === k.id || w.kelas_nama === k.nama_kelas) && w.status === 'Aktif').length;
+                const jml = state.data.warga_belajar.filter((w) => (w.kelas_id === k.id || (!w.kelas_id && w.kelas_nama === k.nama_kelas)) && w.status === 'Aktif').length;
                 const pct = Math.min(100, Math.round((jml / Math.max(1, k.kapasitas)) * 100));
                 return `
                   <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
@@ -2303,7 +2353,7 @@
               if (!k) return;
               confirmAction('Hapus Kelas', `Hapus kelas "${k.nama_kelas}"? Warga belajar di kelas ini tetap aman.`, 'Hapus Kelas', async () => {
                 state.data.kelas = state.data.kelas.filter((x) => x.id !== k.id);
-                await dbDelete('kelas', k.id);
+                if (!await dbDelete('kelas', k.id)) { return; }
                 showToast('Kelas berhasil dihapus.', 'success');
                 renderPage();
               });
@@ -2347,7 +2397,7 @@
 
           const renderPromoList = () => {
             const asalObj = promoClasses.find((k) => k.id === asalSel.value);
-            const students = state.data.warga_belajar.filter((w) => (w.kelas_id === asalSel.value || (asalObj && w.kelas_nama === asalObj.nama_kelas)) && w.status === 'Aktif');
+            const students = state.data.warga_belajar.filter((w) => (w.kelas_id === asalSel.value || (!w.kelas_id && asalObj && w.kelas_nama === asalObj.nama_kelas)) && w.status === 'Aktif');
             if (!students.length) {
               listWrap.innerHTML = renderEmptyState({ icon: 'users', title: 'Belum Ada Data', desc: 'Tidak ada warga belajar aktif di kelas asal ini.' });
               refreshIcons();
@@ -2396,7 +2446,7 @@
               state.data.warga_belajar.forEach((w) => {
                 if (selectedIds.includes(w.id)) { w.status = 'Lulus'; updatedRows.push(w); }
               });
-              await dbUpsertMany('warga_belajar', updatedRows);
+              if (!await dbUpsertMany('warga_belajar', updatedRows)) { return; }
               await recordActivity('Kenaikan Kelas', `${updatedRows.length} warga belajar ditandai LULUS`);
               showToast(`${updatedRows.length} warga belajar berhasil ditandai LULUS.`, 'success');
             } else {
@@ -2410,7 +2460,7 @@
                   updatedRows.push(w);
                 }
               });
-              await dbUpsertMany('warga_belajar', updatedRows);
+              if (!await dbUpsertMany('warga_belajar', updatedRows)) { return; }
               await recordActivity('Kenaikan Kelas', `${updatedRows.length} warga belajar naik ke ${targetKelas.nama_kelas}`);
               showToast(`${updatedRows.length} warga belajar berhasil naik ke ${targetKelas.nama_kelas}.`, 'success');
             }
@@ -2492,7 +2542,7 @@
             const idx = state.data.kelas.findIndex((x) => x.id === row.id);
             if (idx >= 0) state.data.kelas[idx] = row;
             else state.data.kelas.push(row);
-            await dbUpsert('kelas', row);
+            if (!await dbUpsert('kelas', row)) { return; }
             await recordActivity('Kelas', `${isEdit ? 'Memperbarui' : 'Menambahkan'} kelas ${row.nama_kelas}`);
             closeModal();
             showToast('Data kelas berhasil disimpan.', 'success');
@@ -2515,7 +2565,7 @@
         const activeStudents = state.data.warga_belajar.filter((w) => {
           const okStatus = w.status === 'Aktif';
           const okPaket = state.filters.absensiPaket === 'Semua' || w.paket === state.filters.absensiPaket;
-          const okKelas = state.filters.absensiKelas === 'Semua' || w.kelas_id === state.filters.absensiKelas || (selKelas && w.kelas_nama === selKelas.nama_kelas);
+          const okKelas = state.filters.absensiKelas === 'Semua' || w.kelas_id === state.filters.absensiKelas || (!w.kelas_id && selKelas && w.kelas_nama === selKelas.nama_kelas);
           return okStatus && okPaket && okKelas;
         });
 
@@ -2531,7 +2581,7 @@
               </select>
               <select id="abs-filter-kelas" class="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white">
                 <option value="Semua">Semua Kelas</option>
-                ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.absensiKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
+                ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.absensiKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('')}
               </select>
               ${!isRekap ? `<input type="date" id="abs-date" value="${escapeHtml(state.filters.absensiDate)}" class="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white" />` : ''}
             </div>
@@ -2577,7 +2627,7 @@
                   </thead>
                   <tbody class="divide-y divide-slate-100">
                     ${activeStudents.map((w) => {
-                      const rec = existingMap[w.id] || { status: 'Hadir', catatan: '' };
+                      const rec = existingMap[w.id] || { status: '', catatan: '' };
                       return `
                         <tr data-abs-row="${w.id}">
                           <td class="px-4 py-3">
@@ -2589,14 +2639,14 @@
                             <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden">
                               ${['Hadir', 'Izin', 'Sakit', 'Alpha'].map((st) => `
                                 <label class="cursor-pointer">
-                                  <input type="radio" name="abs_st_${w.id}" value="${st}" ${rec.status === st ? 'checked' : ''} class="sr-only peer" />
+                                  <input type="radio" name="abs_st_${escapeHtml(w.id)}" value="${st}" ${rec.status === st ? 'checked' : ''} class="sr-only peer" />
                                   <span class="block px-2.5 py-1.5 text-[11px] font-semibold bg-white text-slate-600 peer-checked:bg-navy-900 peer-checked:text-white transition">${st}</span>
                                 </label>
                               `).join('')}
                             </div>
                           </td>
                           <td class="px-4 py-3">
-                            <input type="text" data-abs-note="${w.id}" value="${escapeHtml(rec.catatan || '')}" placeholder="Keterangan (opsional)"
+                            <input type="text" data-abs-note="${escapeHtml(w.id)}" value="${escapeHtml(rec.catatan || '')}" placeholder="Keterangan (opsional)"
                               class="w-full min-w-[140px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-navy-900" />
                           </td>
                         </tr>
@@ -2623,10 +2673,11 @@
           if (saveBtn) {
             saveBtn.addEventListener('click', async () => {
               const dt = state.filters.absensiDate;
+              if(activeStudents.some(w=>!body.querySelector(`input[name="abs_st_${CSS.escape(w.id)}"]:checked`))){showToast('Tentukan status semua warga belajar terlebih dahulu.','error');return;}
               const toSave = [];
               activeStudents.forEach((w) => {
-                const checked = body.querySelector(`input[name="abs_st_${w.id}"]:checked`);
-                const noteEl = body.querySelector(`[data-abs-note="${w.id}"]`);
+                const checked = body.querySelector(`input[name="abs_st_${CSS.escape(w.id)}"]:checked`);
+                const noteEl = body.querySelector(`[data-abs-note="${CSS.escape(w.id)}"]`);
                 const existingIdx = state.data.absensi.findIndex((a) => a.tanggal === dt && a.warga_id === w.id);
                 const row = {
                   id: existingIdx >= 0 ? state.data.absensi[existingIdx].id : genId('ab'),
@@ -2642,8 +2693,9 @@
                 else state.data.absensi.unshift(row);
                 toSave.push(row);
               });
-              await dbUpsertMany('absensi', toSave);
+              if (!await dbUpsertMany('absensi', toSave)) { return; }
               await recordActivity('Absensi', `Absensi tanggal ${dt} disimpan (${toSave.length} warga belajar)`);
+              if(state.isOnline) await syncFromSupabase(true);
               showToast(`Absensi tanggal ${dt} (${toSave.length} warga belajar) berhasil disimpan.`, 'success');
             });
           }
@@ -2772,7 +2824,7 @@
                 </select>
                 <select id="pb-filter-kelas" class="min-h-[40px] px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white">
                   <option value="Semua">Semua Kelas</option>
-                  ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.pembayaranKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
+                  ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.pembayaranKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('')}
                 </select>
                 <select id="pb-filter-status" class="min-h-[40px] px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white">
                   ${['Semua', 'Lunas', 'Sebagian', 'Belum Lunas'].map((s) => `<option value="${s}" ${state.filters.pembayaranStatus === s ? 'selected' : ''}>${s === 'Semua' ? 'Semua Status' : s}</option>`).join('')}
@@ -2875,7 +2927,7 @@
             if (!p) return;
             confirmAction('Hapus Transaksi', `Hapus catatan pembayaran ${p.no_kwitansi} atas nama ${p.warga_nama}?`, 'Hapus', async () => {
               state.data.pembayaran = state.data.pembayaran.filter((x) => x.id !== p.id);
-              await dbDelete('pembayaran', p.id);
+              if (!await dbDelete('pembayaran', p.id)) { return; }
               await recordActivity('Pembayaran', `Menghapus kwitansi ${p.no_kwitansi} (${p.warga_nama})`);
               showToast('Catatan pembayaran berhasil dihapus.', 'success');
               renderPage();
@@ -2980,7 +3032,7 @@
             } else {
               state.data.pembayaran.unshift(row);
             }
-            await dbUpsert('pembayaran', row);
+            if (!await dbUpsert('pembayaran', row)) { return; }
             await recordActivity('Pembayaran', `${row.jenis} — ${row.warga_nama} (${formatRupiah(row.dibayar)} • ${row.status})`);
             closeModal();
             showToast('Pembayaran berhasil disimpan.', 'success');
@@ -3100,7 +3152,7 @@
             if (!g) return;
             confirmAction('Hapus Data Guru', `Hapus data guru "${g.nama}"?`, 'Hapus', async () => {
               state.data.guru = state.data.guru.filter((x) => x.id !== g.id);
-              await dbDelete('guru', g.id);
+              if (!await dbDelete('guru', g.id)) { return; }
               await recordActivity('Data Guru', `Menghapus data guru: ${g.nama}`);
               showToast('Data guru berhasil dihapus.', 'success');
               renderPage();
@@ -3169,7 +3221,7 @@
             const paketFilter = ['Paket A', 'Paket B', 'Paket C'].includes(pSel.value) ? pSel.value : 'Semua';
             const opts = getAvailableClasses(paketFilter);
             kSel.innerHTML = `<option value="">Semua Kelas (${escapeHtml(pSel.value)})</option>` +
-              opts.map((k) => `<option value="${escapeHtml(k.nama_kelas)}" ${g.kelas_ampu === k.nama_kelas ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('');
+              opts.map((k) => `<option value="${escapeHtml(k.nama_kelas)}" ${g.kelas_ampu === k.nama_kelas ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('');
           };
           fillGuruKelas();
           pSel.addEventListener('change', fillGuruKelas);
@@ -3195,7 +3247,7 @@
             } else {
               state.data.guru.unshift(row);
             }
-            await dbUpsert('guru', row);
+            if (!await dbUpsert('guru', row)) { return; }
             await recordActivity('Data Guru', `${isEdit ? 'Memperbarui' : 'Menambahkan'} guru: ${row.nama}`);
             closeModal();
             showToast('Data guru berhasil disimpan.', 'success');
@@ -3243,7 +3295,7 @@
             </select>
             <select id="lap-kelas" class="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white">
               <option value="Semua">Semua Kelas</option>
-              ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.laporanKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
+              ${kelasOpts.map((k) => `<option value="${k.id}" ${state.filters.laporanKelas === k.id ? 'selected' : ''}>${escapeHtml(k.nama_kelas)} (${escapeHtml(k.tahun_ajaran || '-')})</option>`).join('')}
             </select>
           </div>
 
@@ -3309,6 +3361,8 @@
       // 17. PAGE: DATABASE SUPABASE, SYNC STATUS, BACKUP/RESTORE & PWA
       // =========================================================================
       function openSupabaseConfigModal() {
+        if(window.SIM_PKBM_CONFIG?.SUPABASE_URL){showToast('Koneksi produksi ditentukan melalui config.js.','info');return;}
+        if(state.user){showToast('Keluar terlebih dahulu sebelum mengubah koneksi database.','info');return;}
         openModal('Pengaturan Koneksi Database Supabase', `
           <form id="sb-modal-form" class="space-y-4 text-xs sm:text-sm">
             <p class="text-xs text-slate-600 leading-relaxed">
@@ -3335,7 +3389,7 @@
           document.getElementById('sb-clear-btn').addEventListener('click', () => {
             safeRemove(STORAGE_KEYS.CONFIG);
             state.config = { url: '', key: '' };
-            initSupabaseClient();
+            state.data=createDefaultDemoData(); initSupabaseClient();
             closeModal();
             showToast('Koneksi Supabase diputus. Beralih ke Mode Demo.', 'info');
             if (state.user) renderPage();
@@ -3453,7 +3507,7 @@
         if (syncEl) syncEl.addEventListener('click', () => syncFromSupabase(false));
 
         document.getElementById('btn-backup-json').addEventListener('click', () => {
-          const payload = { app: 'SIM PKBM MUBTADIIN', version: '2.0.0', exported_at: new Date().toISOString(), data: state.data };
+          const payload = { app: 'SIM PKBM MUBTADIIN', version: '3.0.0', exported_at: new Date().toISOString(), data: state.data };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -3477,6 +3531,7 @@
               if (!Array.isArray(restored.warga_belajar) || !Array.isArray(restored.kelas)) {
                 throw new Error('Format file backup tidak sesuai.');
               }
+              if(!window.confirm('Pulihkan data dari backup? Pada mode online, data dengan ID yang sama dapat ditimpa. Data lain tidak dihapus.'))return;
               state.data = {
                 guru: dedupeById(restored.guru || []),
                 kelas: dedupeById(restored.kelas || []),
@@ -3488,11 +3543,10 @@
               };
               persistLocal();
               if (state.isOnline && state.supabase) {
-                await dbUpsertMany('guru', state.data.guru);
-                await dbUpsertMany('kelas', state.data.kelas);
-                await dbUpsertMany('warga_belajar', state.data.warga_belajar);
-                await dbUpsertMany('absensi', state.data.absensi);
-                await dbUpsertMany('pembayaran', state.data.pembayaran);
+                for(const table of ['guru','kelas','warga_belajar','absensi','pembayaran','agenda_akademik','aktivitas_log']){
+                  if(!await dbUpsertMany(table,state.data[table])){showToast('Restore berhenti; sebagian tabel mungkin sudah dipulihkan. Sinkronkan ulang.','error');await syncFromSupabase(true);return;}
+                }
+                if(!await syncFromSupabase(true)){showToast('Restore dikirim, tetapi verifikasi ulang gagal.','error');return;}
               }
               showToast('Database berhasil dipulihkan dari file backup!', 'success');
               renderPage();
@@ -3532,7 +3586,7 @@
         });
         document.getElementById('open-supabase-login-btn').addEventListener('click', openSupabaseConfigModal);
         document.getElementById('header-db-badge').addEventListener('click', () => navigateTo('pengaturan'));
-        document.getElementById('sync-now-btn').addEventListener('click', () => syncFromSupabase(false));
+        document.getElementById('sync-now-btn').addEventListener('click', () => state.user?.role==='guru'?renderPage():syncFromSupabase(false));
         document.getElementById('logout-btn').addEventListener('click', handleLogout);
         document.getElementById('open-sidebar-btn').addEventListener('click', openMobileSidebar);
         document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
@@ -3558,7 +3612,7 @@
           if (state.isOnline) {
             state.sync.status = 'offline';
             updateConnectionBadges();
-            showToast('Perangkat offline — perubahan disimpan lokal sementara.', 'error');
+            showToast('Perangkat offline — sambungkan internet sebelum menyimpan data.', 'error');
           }
         });
 
@@ -3583,6 +3637,7 @@
       async function bootstrap() {
         loadConfig();
         bindEvents();
+        if(state.supabase)state.supabase.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'&&state.user){state.user=null;state.data=createEmptyDataset();state.confirmedData=null;document.getElementById('main-content').innerHTML='';closeModal();showLoginScreen();}});
         refreshIcons();
 
         setTimeout(() => {
@@ -3595,16 +3650,17 @@
             const { data } = await state.supabase.auth.getSession();
             if (data && data.session && data.session.user) {
               state.data = createEmptyDataset();
-              showAppShell({ email: data.session.user.email, name: 'Administrator' });
-              await syncFromSupabase(true);
+              const profile=await verifiedProfile(data.session.user);
+              showAppShell(profile);
+              if(profile.role==='admin') await syncFromSupabase(true);
               return;
             }
-          } catch (e) {}
+          } catch (e) { await state.supabase.auth.signOut().catch(()=>{}); showToast(e.message,'error'); }
           showLoginScreen();
         } else {
           const savedDemo = safeGet(STORAGE_KEYS.SESSION, null);
-          if (savedDemo) {
-            showAppShell(savedDemo);
+          if (savedDemo && !state.config.url) {
+            showAppShell({...savedDemo,role:'admin'});
           } else {
             showLoginScreen();
           }
