@@ -307,6 +307,7 @@
           <span>Data Guru</span>
         </button>
 
+        <button type="button" data-nav="surat" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200"><i data-lucide="file-text" class="w-4 h-4 shrink-0"></i><span>Persuratan</span></button>
         <button type="button" data-nav="akun" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200"><i data-lucide="shield-check" class="w-4 h-4"></i><span>Manajemen Akun</span></button>
         <p class="px-3 pt-4 text-[10px] font-bold uppercase tracking-wider text-navy-300 mb-2">Sistem &amp; Laporan</p>
         <button type="button" data-nav="laporan" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200">
@@ -501,9 +502,26 @@
           .replace(/'/g, '&#39;');
       }
 
-      function todayISO() {
-        return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+      function todayISO(now = new Date()) {
+        const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+        const part = key => parts.find(p => p.type === key).value;
+        return `${part('year')}-${part('month')}-${part('day')}`;
       }
+      function wibClock(now = new Date()) {
+        return {
+          date: new Intl.DateTimeFormat('id-ID',{dateStyle:'full',timeZone:'Asia/Jakarta'}).format(now),
+          time: new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now)
+        };
+      }
+      function updateWibClock() {
+        const clock=document.getElementById('dashboard-clock');
+        if(!clock) return;
+        const current=wibClock();
+        clock.textContent=current.time+' WIB';
+        const date=document.getElementById('dashboard-clock-date');
+        if(date) date.textContent=current.date;
+      }
+
 
       function dedupeById(arr) {
         const map = new Map();
@@ -1123,6 +1141,7 @@
       // 7. NAVIGATION & SIDEBAR
       // =========================================================================
       const PAGE_META = {
+        surat: { title:'Persuratan', subtitle:'Surat Keterangan Aktif Belajar dan Surat Keterangan Lulus' },
         akun: { title:'Manajemen Akun', subtitle:'Kelola izin dan kelas ampuan guru' },
         dashboard: { title: 'Dashboard Statistik', subtitle: 'Ringkasan warga belajar, kehadiran, keuangan, dan agenda PKBM Mubtadiin' },
         warga: { title: 'Data Warga Belajar', subtitle: 'Manajemen warga belajar program Paket A (1–6), Paket B (7–9), dan Paket C (10–12)' },
@@ -1330,6 +1349,77 @@
         }catch(err){if(list.isConnected)list.textContent='Gagal memuat akun: '+err.message;main.querySelector('#account-form')?.setAttribute('hidden','');}
       }
 
+
+      // Persuratan V3.1: read-only on student records; official numbering and approval remain with admin.
+      function eligibleSuratStudents(rows, type) {
+        if(!['aktif','lulus'].includes(type)) return [];
+        const status=type==='lulus'?'Lulus':'Aktif';
+        return rows.filter(w=>w.status===status && w.id && w.nama && w.nis).sort((a,b)=>a.nama.localeCompare(b.nama,'id'));
+      }
+      function suratDate(value) {
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(value||'')) return '';
+        const date=new Date(value+'T12:00:00+07:00');
+        if(!Number.isFinite(date.getTime()) || todayISO(date)!==value) return '';
+        return new Intl.DateTimeFormat('id-ID',{dateStyle:'long',timeZone:'Asia/Jakarta'}).format(date);
+      }
+      function suratModel(type,w,f) {
+        if(!w || !eligibleSuratStudents([w],type).length) throw new Error('Status warga belajar tidak memenuhi syarat surat.');
+        const required=['nomor','tanggal','alamat','kota','kepala','tahun'];
+        if(type==='lulus') required.push('keputusan','tanggal_lulus'); else required.push('keperluan');
+        if(required.some(k=>!String(f[k]||'').trim())) throw new Error('Lengkapi seluruh kolom wajib.');
+        if(!/^\d{4}\/\d{4}$/.test(f.tahun)||Number(f.tahun.slice(5))!==Number(f.tahun.slice(0,4))+1) throw new Error('Tahun pelajaran harus berurutan, contoh 2026/2027.');
+        if(!suratDate(f.tanggal) || f.tanggal>todayISO()) throw new Error('Tanggal surat tidak valid atau masih di masa depan.');
+        if(type==='lulus' && (!suratDate(f.tanggal_lulus)||f.tanggal_lulus>f.tanggal)) throw new Error('Tanggal kelulusan tidak valid atau melebihi tanggal surat.');
+        if(type==='aktif'&&!String(w.kelas_nama||'').trim()) throw new Error('Lengkapi kelas warga belajar di menu Warga Belajar terlebih dahulu.');
+        if(f.verifikasi!=='on') throw new Error('Konfirmasi pemeriksaan data dan dokumen terlebih dahulu.');
+        const rows=[['Nama',w.nama],['NIS',w.nis]];
+        if(f.nisn) { if(!/^\d{10}$/.test(f.nisn)) throw new Error('NISN harus 10 digit.'); rows.push(['NISN',f.nisn]); }
+        if(f.tempat_lahir||w.tanggal_lahir) rows.push(['Tempat / tanggal lahir',[f.tempat_lahir,suratDate(w.tanggal_lahir)].filter(Boolean).join(', ')]);
+        rows.push(['Program',w.paket]);
+        if(w.kelas_nama) rows.push(['Kelas',w.kelas_nama]);
+        rows.push(['Tahun pelajaran',f.tahun]);
+        if(type==='lulus') rows.push(['Tanggal kelulusan',suratDate(f.tanggal_lulus)]);
+        const title=type==='lulus'?'SURAT KETERANGAN LULUS':'SURAT KETERANGAN AKTIF BELAJAR';
+        const body=type==='lulus'?`Berdasarkan keputusan kelulusan nomor ${f.keputusan}, warga belajar tersebut dinyatakan LULUS dari program pendidikan kesetaraan ${w.paket} pada tanggal ${suratDate(f.tanggal_lulus)}. Surat ini merupakan keterangan kelulusan dan bukan pengganti ijazah.`:`Nama tersebut benar tercatat sebagai warga belajar aktif di PKBM MUBTADIIN pada tahun pelajaran ${f.tahun}. Surat keterangan ini dibuat untuk keperluan ${f.keperluan}.`;
+        return {title,rows,body,nomor:f.nomor,alamat:f.alamat,kota:f.kota,tanggal:suratDate(f.tanggal),kepala:f.kepala,nip:f.nip||''};
+      }
+      function downloadSuratPDF(model,demo) {
+        if(!window.jspdf?.jsPDF) throw new Error('Library PDF belum termuat. Sambungkan internet dan muat ulang.');
+        const doc=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+        doc.setFont('times','bold'); doc.setFontSize(17); doc.text('PKBM MUBTADIIN',105,22,{align:'center'});
+        doc.setFont('times','normal'); doc.setFontSize(11); doc.text('Pendidikan Kesetaraan Paket A, B, dan C',105,29,{align:'center'});
+        const address=doc.splitTextToSize(model.alamat,165); doc.text(address,105,35,{align:'center'});
+        let y=37+address.length*4.5;
+        doc.setLineWidth(.6); doc.line(22,y,188,y); doc.setLineWidth(.2); doc.line(22,y+1.4,188,y+1.4); y+=13;
+        doc.setFont('times','bold');doc.setFontSize(14);doc.text(model.title,105,y,{align:'center'});y+=6;
+        doc.setFont('times','normal');doc.setFontSize(11);const no=doc.splitTextToSize('Nomor: '+model.nomor,166);doc.text(no,105,y,{align:'center'});y+=no.length*5+6;
+        const para=t=>{const lines=doc.splitTextToSize(t,166);doc.text(lines,22,y,{lineHeightFactor:1.4});y+=lines.length*5.5+3;};
+        para('Yang bertanda tangan di bawah ini, Kepala PKBM MUBTADIIN, menerangkan bahwa:');
+        for(const [label,value] of model.rows){const lines=doc.splitTextToSize(String(value||'-'),112);doc.text(label,24,y);doc.text(':',72,y);doc.text(lines,76,y,{lineHeightFactor:1.3});y+=Math.max(6,lines.length*5.1+1);}
+        y+=4;para(model.body);para('Demikian surat keterangan ini dibuat dengan sebenarnya untuk digunakan sebagaimana mestinya.');
+        if(y>230) {doc.addPage();y=25;}
+        const signDate=doc.splitTextToSize(model.kota+', '+model.tanggal,83);doc.text(signDate,106,y);y+=signDate.length*5+2;doc.text('Kepala PKBM MUBTADIIN',106,y);y+=24;
+        doc.setFont('times','bold');const signName=doc.splitTextToSize(model.kepala,82);doc.text(signName,106,y);y+=signName.length*5;
+        if(model.nip){doc.setFont('times','normal');doc.setFontSize(10);doc.text(doc.splitTextToSize(model.nip,82),106,y);}
+        for(let i=1;i<=doc.getNumberOfPages();i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(105);doc.text(demo?'SIMULASI - BUKAN SURAT RESMI':'Draf - sah setelah diverifikasi, ditandatangani dan disahkan oleh lembaga.',105,286,{align:'center'});}
+        doc.save((model.title.includes('LULUS')?'Draf-SKL':'Draf-Surat-Aktif')+'-'+todayISO()+'.pdf');
+      }
+      function renderSurat(main) {
+        if(state.user?.role!=='admin') return;
+        const cls='block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm mt-1';
+        const field=(key,label,max=100,req=true)=>`<label class="text-sm font-medium text-slate-700">${label}<input name="${key}" class="${cls}" maxlength="${max}" ${req?'required':''}></label>`;
+        main.innerHTML=`<section class="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4"><div><p class="text-xs font-bold text-navy-700 uppercase tracking-widest">Administrasi lembaga</p><h2 class="text-xl font-bold text-navy-900 mt-1">Buat surat keterangan</h2><p class="text-sm text-slate-500 mt-2">Pilih warga belajar, lengkapi data surat, periksa pratinjau, lalu unduh PDF A4.</p></div><div class="grid sm:grid-cols-2 gap-3"><button type="button" id="surat-aktif" class="border rounded-xl p-4 text-left"><i data-lucide="file-text" class="w-5 h-5 mb-2"></i><strong>Surat Keterangan Aktif Belajar</strong><p class="text-xs mt-1">Khusus status Aktif</p></button><button type="button" id="surat-lulus" class="border rounded-xl p-4 text-left"><i data-lucide="graduation-cap" class="w-5 h-5 mb-2"></i><strong>Surat Keterangan Lulus (SKL)</strong><p class="text-xs mt-1">Khusus status Lulus</p></button></div><form id="surat-form" class="space-y-4"><div class="grid sm:grid-cols-2 gap-3"><label class="text-sm font-medium">Cari nama atau NIS<input id="surat-search" class="${cls}" type="search" placeholder="Cari warga belajar"></label><label class="text-sm font-medium">Warga belajar<select id="surat-student" class="${cls}" required></select></label></div><p id="surat-student-info" class="text-sm text-slate-500"></p><div class="grid sm:grid-cols-2 gap-3">${field('nomor','Nomor surat',80)}<label class="text-sm font-medium">Tanggal surat<input type="date" name="tanggal" required max="${todayISO()}" value="${todayISO()}" class="${cls}"></label>${field('tahun','Tahun pelajaran (contoh 2026/2027)',9)}${field('nisn','NISN (opsional, 10 digit)',10,false)}${field('tempat_lahir','Tempat lahir (opsional)',60,false)}${field('kepala','Nama kepala PKBM / penandatangan',100)}${field('nip','NIP / identitas jabatan (opsional)',60,false)}${field('kota','Tempat penerbitan',60)}</div>${field('alamat','Alamat lengkap pada kop surat',200)}<div id="surat-extra" class="grid sm:grid-cols-2 gap-3"></div><label class="flex items-start gap-2 text-sm"><input type="checkbox" name="verifikasi" required class="mt-1">Saya telah memeriksa data warga belajar, nomor surat dan dasar penerbitan. Khusus SKL, keputusan kelulusan resmi telah diverifikasi.</label><p class="text-xs text-slate-500">PDF masih berupa draf untuk disahkan kepala PKBM. Nomor surat diisi sesuai buku agenda; belum ada arsip penerbitan otomatis. ${!state.isOnline?'Mode demo: PDF diberi tanda SIMULASI.':''}</p><button type="submit" class="rounded-xl bg-navy-900 text-white px-4 py-3 font-semibold w-full sm:w-auto">Periksa pratinjau</button></form></section><section id="surat-preview" class="hidden rounded-2xl bg-white border border-slate-200 p-4 sm:p-6"></section>`;
+        let type='aktif'; const q=id=>main.querySelector('#'+id),form=q('surat-form'),search=q('surat-search'),sel=q('surat-student'),preview=q('surat-preview');
+        const clearPreview=()=>{preview.classList.add('hidden');preview.replaceChildren();};
+        const getStudent=()=>eligibleSuratStudents(state.data.warga_belajar,type).find(w=>w.id===sel.value);
+        function showStudent(){const w=getStudent();q('surat-student-info').textContent=w?`${w.paket} • ${w.kelas_nama||'Kelas belum diisi'} • ${w.status}`:'Pilih warga belajar yang memenuhi syarat.';clearPreview();}
+        function populate(){const old=sel.value,term=search.value.trim().toLowerCase(),rows=eligibleSuratStudents(state.data.warga_belajar,type).filter(w=>`${w.nama} ${w.nis}`.toLowerCase().includes(term));sel.replaceChildren(new Option(rows.length?'Pilih warga belajar':'Tidak ada warga belajar yang sesuai',''));for(const w of rows)sel.add(new Option(`${w.nama} — ${w.nis}`,w.id));if(rows.some(w=>w.id===old))sel.value=old;showStudent();}
+        function setType(next){type=next;for(const t of ['aktif','lulus']){const b=q('surat-'+t);b.classList.toggle('bg-navy-900',t===type);b.classList.toggle('text-white',t===type);b.setAttribute('aria-pressed',String(t===type));}q('surat-extra').innerHTML=type==='lulus'?`${field('keputusan','Nomor keputusan kelulusan',100)}<label class="text-sm font-medium">Tanggal kelulusan<input type="date" name="tanggal_lulus" max="${todayISO()}" required class="${cls}"></label>`:field('keperluan','Keperluan surat',160);form.elements.verifikasi.checked=false;populate();}
+        q('surat-aktif').onclick=()=>setType('aktif');q('surat-lulus').onclick=()=>setType('lulus');search.oninput=populate;sel.onchange=showStudent;form.addEventListener('input',clearPreview);form.addEventListener('change',clearPreview);
+        form.onsubmit=e=>{e.preventDefault();try{if(state.user?.role!=='admin')throw new Error('Akses ditolak.');const model=suratModel(type,getStudent(),Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()])));preview.innerHTML=`<div class="text-center border-b-2 border-navy-900 pb-3"><h3 class="font-bold text-xl">PKBM MUBTADIIN</h3><p class="text-sm break-words">${escapeHtml(model.alamat)}</p></div><div class="text-center mt-5"><h3 class="font-bold underline">${model.title}</h3><p class="text-sm break-words">Nomor: ${escapeHtml(model.nomor)}</p></div><p class="text-sm mt-4">Kepala PKBM MUBTADIIN menerangkan bahwa:</p><dl class="space-y-2 text-sm mt-4">${model.rows.map(([k,v])=>`<div class="grid grid-cols-[120px_1fr] gap-2"><dt class="text-slate-500">${escapeHtml(k)}</dt><dd class="break-words">${escapeHtml(v)}</dd></div>`).join('')}</dl><p class="text-sm mt-4 break-words">${escapeHtml(model.body)}</p><p class="text-sm mt-2">Demikian surat keterangan ini dibuat dengan sebenarnya untuk digunakan sebagaimana mestinya.</p><div class="text-sm text-right mt-6 break-words">${escapeHtml(model.kota)}, ${escapeHtml(model.tanggal)}<br>Kepala PKBM MUBTADIIN<br><br><br><strong>${escapeHtml(model.kepala)}</strong><br>${escapeHtml(model.nip)}</div><p class="text-xs text-slate-500 mt-4">${state.isOnline?'Draf belum ditandatangani.':'SIMULASI - BUKAN SURAT RESMI'}</p><button type="button" id="surat-download" class="mt-4 bg-navy-900 text-white rounded-xl px-4 py-3 font-semibold w-full sm:w-auto">Unduh PDF A4</button>`;preview.classList.remove('hidden');q('surat-download').onclick=()=>{try{if(state.user?.role!=='admin')throw new Error('Akses ditolak.');downloadSuratPDF(model,!state.isOnline);}catch(err){showToast(err.message,'error');}};preview.scrollIntoView({behavior:'smooth',block:'start'});}catch(err){clearPreview();showToast(err.message,'error');}};
+        setType('aktif');
+      }
+
       function renderPage() {
         destroyCharts();
         const main = document.getElementById('main-content');
@@ -1338,6 +1428,7 @@
         if(state.isOnline && !state.confirmedData){main.innerHTML='<section class="bg-white border rounded-2xl p-5"><h2 class="font-bold">Memuat data lembaga</h2><p class="text-sm mt-2">'+(state.sync.status==='error'?escapeHtml(state.sync.errorMessage):'Sinkronisasi diperlukan sebelum data dapat ditampilkan atau diubah.')+'</p><button id="retry-load" class="mt-3 px-4 py-2 rounded-lg bg-navy-900 text-white">Sinkronkan</button></section>';main.querySelector('#retry-load').onclick=()=>syncFromSupabase(false);return;}
         switch (state.page) {
           case 'akun': renderAccounts(main); break;
+          case 'surat': renderSurat(main); break;
           case 'dashboard': renderDashboard(main); break;
           case 'warga': renderWarga(main); break;
           case 'kelas': renderKelas(main); break;
@@ -1485,7 +1576,7 @@
             <div><p class="text-[11px] tracking-[.18em] font-bold text-gold-400 uppercase">PKBM MUBTADIIN • SMART EDUCATION SYSTEM</p>
               <h2 class="text-2xl sm:text-3xl font-extrabold mt-2">Selamat datang, ${escapeHtml(state.user?.name || 'Administrator')}!</h2>
               <p class="text-sm text-slate-300 mt-2">Pantau aktivitas pendidikan dan administrasi dalam satu sistem.</p></div>
-            <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3"><p class="text-xs text-slate-300">Hari ini • WIB</p><p class="font-semibold mt-1">${new Intl.DateTimeFormat('id-ID',{dateStyle:'full',timeZone:'Asia/Jakarta'}).format(new Date())}</p></div>
+            <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3 w-full sm:w-auto"><p class="text-xs text-slate-300 flex items-center gap-2"><i data-lucide="clock" class="w-4 h-4"></i> Waktu Indonesia Barat</p><p id="dashboard-clock" class="text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 text-gold-400">${wibClock().time} WIB</p><p id="dashboard-clock-date" class="text-sm font-medium mt-1">${wibClock().date}</p></div>
           </section>
           <!-- GLOBAL DASHBOARD FILTER BAR -->
           <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
@@ -3637,6 +3728,8 @@
       async function bootstrap() {
         loadConfig();
         bindEvents();
+        setInterval(updateWibClock, 1000);
+        document.addEventListener('visibilitychange',updateWibClock);
         if(state.supabase)state.supabase.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'&&state.user){state.user=null;state.data=createEmptyDataset();state.confirmedData=null;document.getElementById('main-content').innerHTML='';closeModal();showLoginScreen();}});
         refreshIcons();
 
