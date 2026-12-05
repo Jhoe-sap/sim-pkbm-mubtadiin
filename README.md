@@ -1,3 +1,7 @@
+# SIM PKBM MUBTADIIN V3.0 — kandidat uji
+
+Baca **[PANDUAN-V3.md](PANDUAN-V3.md)** sebelum deployment. Migration V3 wajib, akun admin harus ditetapkan, dan uji Supabase terpisah diperlukan. Jangan langsung deploy ke produksi.
+
 # SIM PKBM MUBTADIIN — Aplikasi Manajemen Pendidikan Kesetaraan (PWA)
 
 Aplikasi web modern berbasis **Progressive Web App (PWA)** untuk mengelola data Warga Belajar (Paket A, B, C), Kelas & Kenaikan Kelas, Absensi, Pembayaran Pendidikan, Data Guru/Tutor, Ekspor Excel & PDF, serta Backup & Restore Database dengan dukungan **Supabase** (database online) dan **Vercel** (hosting gratis).
